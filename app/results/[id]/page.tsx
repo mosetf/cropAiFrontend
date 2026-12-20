@@ -192,8 +192,8 @@ function ResultsContent() {
               title="Basis of this estimate"
               footer={
                 prediction.fallback_used
-                  ? 'Some figures used default values because live weather or advice was unavailable.'
-                  : 'Weather and advice came from live sources.'
+                  ? 'This estimate used fallback weather data or rule-based advice. Check your local forecast before making weather-dependent decisions.'
+                  : 'Weather figures are estimates, not on-farm measurements. Check your local forecast before making weather-dependent decisions.'
               }
             >
               <Row icon={<CloudRain size={17} />} label="Rainfall" value={`${prediction.rainfall} mm`} />
