@@ -58,6 +58,7 @@ export interface YieldPrediction {
   yield_low: number | null;
   yield_high: number | null;
   harvest_window: string;
+  harvest_window_status?: 'planned' | 'before_window' | 'in_window' | 'window_passed' | 'unknown' | 'not_applicable';
   net_profit: number;
 
   // Weather used
@@ -109,6 +110,10 @@ export interface PredictionListItem {
 export interface CropOption {
   value: CropType;
   label: string;
+  lifecycle?: 'seasonal' | 'flexible' | 'recurring' | 'unknown';
+  availability?: 'prototype_estimate' | 'information_only' | 'not_available';
+  message?: string;
+  coverage?: { county: string; status: 'documented_production' | 'limited_evidence'; note: string; source: string; source_url: string }[];
 }
 
 export interface LocationOption {
