@@ -7,7 +7,8 @@ import { AlertCircle, ChevronLeft } from 'lucide-react';
 import { ProtectedRoute } from '@/utils/ProtectedRoute';
 import { useInactivityTimer } from '@/hooks/useInactivityTimer';
 import apiClient from '@/lib/api';
-import { parseCrops, groupLocations, modelledCrops, MODELLED_CROPS } from '@/lib/meta';
+import { createEstimateSubmission, type EstimateSubmissionState } from '@/lib/estimate-submit';
+import { parseCrops, groupLocations } from '@/lib/meta';
 import AppNavbar from '@/components/AppNavbar';
 import { Button, PageHeader } from '@/components';
 import { CropOption, LocationsGrouped } from '@/types';
@@ -19,7 +20,8 @@ function isoDay(offsetDays = 0): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-const FALLBACK_CROPS: CropOption[] = MODELLED_CROPS.map((value) => ({
+const SEASONAL_FALLBACK = ['maize', 'beans', 'potatoes', 'wheat', 'sorghum'] as const;
+const FALLBACK_CROPS: CropOption[] = [...SEASONAL_FALLBACK, 'rice', 'cassava', 'coffee', 'tea'].map((value) => ({
   value,
   label: value[0].toUpperCase() + value.slice(1),
 })) as CropOption[];
@@ -43,8 +45,9 @@ function PredictContent() {
   const [crops, setCrops] = useState<CropOption[]>([]);
   const [locationsGrouped, setLocationsGrouped] = useState<LocationsGrouped>({});
   const [metaLoading, setMetaLoading] = useState(true);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [submission, setSubmission] = useState<EstimateSubmissionState>({ phase: 'idle' });
+  const isLoading = submission.phase === 'submitting';
+  const failure = submission.phase === 'retry' || submission.phase === 'error' ? submission : null;
 
   // Weather is fetched by the server for the chosen location, so it is not asked for here.
   const [formData, setFormData] = useState({
@@ -54,7 +57,7 @@ function PredictContent() {
 
   useEffect(() => {
     Promise.all([apiClient.get('/api/v1/meta/crops/'), apiClient.get('/api/v1/meta/locations/')])
-      .then(([cr, lo]) => { setCrops(modelledCrops(parseCrops(cr.data))); setLocationsGrouped(groupLocations(lo.data)); })
+      .then(([cr, lo]) => { setCrops(parseCrops(cr.data)); setLocationsGrouped(groupLocations(lo.data)); })
       .catch(() => {})
       .finally(() => setMetaLoading(false));
   }, []);
@@ -64,26 +67,29 @@ function PredictContent() {
     setFormData(prev => ({ ...prev, [name]: ['crop', 'location', 'planting_date'].includes(name) ? value : parseFloat(value) || 0 }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true); setError('');
-    try {
-      const res = await apiClient.post('/api/v1/predictions/', { ...formData, predicted_yield: 0, harvest_window: '', net_profit: 0 });
-      router.push(`/results/${res.data.id}`);
-    } catch (err: any) {
-      const data = err.response?.data || {};
-      if (!err.response) {
-        setError("Can't reach the server. Check your connection and try again.");
-      } else if (err.response.status === 400 && typeof data === 'object') {
-        const msgs = Object.keys(data).map(k => Array.isArray(data[k]) ? `${k}: ${data[k][0]}` : '').filter(Boolean);
-        setError(msgs.length ? msgs.join(', ') : 'Validation error');
-      } else {
-        setError(data.detail || data.error || 'Could not create prediction. Check your inputs and try again.');
-      }
-    } finally { setIsLoading(false); }
-  };
-
   const cropOptions = crops.length > 0 ? crops : FALLBACK_CROPS;
+  const selectedCrop = cropOptions.find(c => c.value === formData.crop);
+  const canEstimate = selectedCrop?.availability === undefined
+    ? SEASONAL_FALLBACK.some(c => c === formData.crop)
+    : selectedCrop.availability === 'prototype_estimate';
+  const estimateOptions = cropOptions.filter(c => c.availability ? c.availability === 'prototype_estimate' : SEASONAL_FALLBACK.some(v => v === c.value));
+  const harvestOptions = cropOptions.filter(c => !estimateOptions.includes(c));
+  const coverage = selectedCrop?.coverage?.find(e => e.county === formData.location);
+
+  const [submitEstimate] = useState(() => createEstimateSubmission({
+    send: async (input: typeof formData): Promise<number> => {
+      const result = await apiClient.post('/api/v1/predictions/', { ...input, predicted_yield: 0, harvest_window: '', net_profit: 0 });
+      return result.data.id;
+    },
+    onState: setSubmission,
+    onSuccess: id => router.push(`/results/${id}`),
+  }));
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEstimate) return;
+    void submitEstimate(formData);
+  };
 
   const numberRow = (name: 'soil_ph' | 'soil_moisture' | 'organic_carbon' | 'fertilizer_kg_ha', label: string, props: { step: number; min: number; max?: number; hint?: string }) => (
     <FieldRow id={name} label={label} hint={props.hint}>
@@ -110,22 +116,35 @@ function PredictContent() {
           <ChevronLeft size={22} aria-hidden="true" /> Home
         </Link>
 
-        <PageHeader title="New estimate" description="Enter your farm details to estimate yield and profit." />
+        <PageHeader title="New estimate" description="Pick a seasonal crop for a prototype estimate, or find harvest tools in the list below." />
 
         <form onSubmit={handleSubmit} className="space-y-8">
-          {error && (
+          {canEstimate && failure && (
             <div role="alert" className="flex items-start gap-3 rounded-[14px] bg-bad-soft p-4 text-[15px] text-bad">
               <AlertCircle className="mt-0.5 shrink-0" size={19} aria-hidden="true" />
-              <p>{error}</p>
+              <div>
+                <p>{failure.message}</p>
+                {failure.mayAlreadyBeSaved && (
+                  <Link href="/dashboard" className="inline-flex min-h-11 items-center font-semibold underline">
+                    Check recent estimates
+                  </Link>
+                )}
+              </div>
             </div>
           )}
 
+          <fieldset disabled={isLoading} className="min-w-0 space-y-8">
           <section>
             <h2 className="group-title">Crop and place</h2>
             <div className="group">
               <FieldRow id="crop" label="Crop">
                 <select id="crop" name="crop" value={formData.crop} onChange={handleChange} disabled={metaLoading} className="control control-select">
-                  {cropOptions.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  <optgroup label="Seasonal estimates">
+                    {estimateOptions.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  </optgroup>
+                  <optgroup label="Harvest tools and crop information">
+                    {harvestOptions.map(c => <option key={c.value} value={c.value}>{c.label}{c.value === 'tea' ? ' (delivery log)' : ''}</option>)}
+                  </optgroup>
                 </select>
               </FieldRow>
               <FieldRow id="location" label="Location">
@@ -141,7 +160,8 @@ function PredictContent() {
                   )}
                 </select>
               </FieldRow>
-              <FieldRow id="planting_date" label="Planting date" hint="Up to six months either side of today">
+              {canEstimate && (
+              <FieldRow id="planting_date" label="Planting date" hint="For a current estimate, the estimated harvest window must still be open.">
                 <input
                   id="planting_date"
                   type="date"
@@ -154,9 +174,42 @@ function PredictContent() {
                   className="control"
                 />
               </FieldRow>
+              )}
             </div>
           </section>
 
+          {!canEstimate && (
+            <section aria-live="polite" className="rounded-squircle bg-surface p-5 shadow-card">
+              <h2 className="font-semibold">
+                {formData.crop === 'tea' ? 'Track tea deliveries' : formData.crop === 'coffee' ? 'Coffee season planner is not available yet' : 'Yield estimate not available'}
+              </h2>
+              <p className="mt-2 text-ink-2">{selectedCrop?.message || 'CropAI cannot estimate yield for this crop.'}</p>
+              {formData.crop === 'tea' && (
+                <Link href="/harvest/tea" className="mt-3 inline-flex min-h-[44px] items-center font-semibold text-accent underline">
+                  Open the tea harvest planner
+                </Link>
+              )}
+
+              {selectedCrop?.lifecycle === 'recurring' && (
+                <details className="mt-4 border-t border-line pt-2">
+                  <summary className="min-h-11 cursor-pointer py-2 font-semibold">County evidence</summary>
+                  {coverage ? (
+                    <>
+                      <p className="mt-1">{coverage.status === 'documented_production' ? 'Documented production' : 'Limited evidence'}</p>
+                      <p className="text-ink-2">{coverage.note}</p>
+                      <a href={coverage.source_url} className="text-accent underline">{coverage.source}</a>
+                    </>
+                  ) : <p className="text-ink-2">CropAI has not reviewed evidence for this county. That does not mean the crop is unsuitable.</p>}
+                </details>
+              )}
+              <button type="button" className="mt-3 min-h-11 text-accent underline underline-offset-2"
+                onClick={() => setFormData(previous => ({ ...previous, crop: estimateOptions[0]?.value ?? 'maize' }))}>
+                Back to seasonal estimates
+              </button>
+            </section>
+          )}
+
+          {canEstimate && <>
           <section>
             <h2 className="group-title">Soil</h2>
             <div className="group">
@@ -171,15 +224,19 @@ function PredictContent() {
           </section>
 
           <div>
-            <Button type="submit" size="lg" isLoading={isLoading} className="w-full">
-              {isLoading ? 'Working out your estimate…' : 'Get my estimate'}
+            <Button type="submit" aria-busy={isLoading} size="lg" isLoading={isLoading} className="w-full">
+              {isLoading ? 'Working out your estimate…' : failure?.phase === 'retry' ? 'Try again' : 'Get my estimate'}
             </Button>
-            <p aria-live="polite" className="mt-4 px-1 text-center text-[13px] leading-snug text-ink-3">
+            <p role="status" aria-live="polite" className="mt-4 px-1 text-center text-[13px] leading-snug text-ink-3">
               {isLoading
                 ? 'This can take up to a minute while we check the weather and write your advice.'
-                : "Weather for your location is fetched automatically. If it can't be reached, default values are used and the result says so."}
+                : failure?.phase === 'retry'
+                  ? 'Retry uses the values shown above.'
+                  : "Weather for your location is fetched automatically. If it can't be reached, the result labels the fallback."}
             </p>
           </div>
+          </>}
+          </fieldset>
         </form>
       </main>
     </>

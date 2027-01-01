@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ChevronRight, MonitorSmartphone, Plus } from 'lucide-react';
+import { AlertCircle, ChevronRight, MonitorSmartphone, Plus, Leaf } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import { ProtectedRoute } from '@/utils/ProtectedRoute';
 import { useInactivityTimer } from '@/hooks/useInactivityTimer';
@@ -48,17 +48,31 @@ function DashboardContent() {
     <>
       <AppNavbar />
       <main className="mx-auto max-w-3xl px-4 pb-16 pt-8 sm:px-6">
-        <header className="rise mb-8 flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-[34px] font-bold leading-[1.05] tracking-[-0.035em] sm:text-[44px]">
-              Welcome back{name ? `, ${name}` : ''}
-            </h1>
-            <p className="mt-2 text-[17px] text-ink-2">Track your estimates and plan your next season.</p>
-          </div>
-          <Link href="/predict" className="btn btn-primary">
-            <Plus size={19} strokeWidth={2.4} aria-hidden="true" /> New estimate
-          </Link>
+        <header className="mb-6">
+          <h1 className="break-words text-[34px] font-bold leading-[1.05] tracking-[-0.035em] sm:text-[44px]">
+            Welcome back{name ? `, ${name}` : ''}
+          </h1>
+          <p className="mt-2 text-[17px] text-ink-2">Plan a seasonal crop or record what you’ve delivered.</p>
         </header>
+
+        <nav aria-label="Farm tools" className="mb-8 grid gap-3 sm:grid-cols-2">
+          <Link href="/predict" className="flex min-h-24 items-center gap-3 rounded-squircle bg-accent p-4 text-on-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">
+            <Plus size={23} aria-hidden="true" className="shrink-0" />
+            <div className="min-w-0 flex-1">
+              <span className="block font-semibold">New estimate</span>
+              <span className="block text-[14px]">Plan a seasonal crop</span>
+            </div>
+            <ChevronRight size={19} aria-hidden="true" className="shrink-0" />
+          </Link>
+          <Link href="/harvest/tea" className="flex min-h-24 items-center gap-3 rounded-squircle border border-line bg-surface p-4 text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><Leaf size={19} aria-hidden="true" /></span>
+            <div className="min-w-0 flex-1">
+              <span className="block font-semibold">Record tea delivery</span>
+              <span className="block text-[14px] text-ink-2">Log green leaf by plot</span>
+            </div>
+            <ChevronRight size={19} aria-hidden="true" className="shrink-0 text-accent" />
+          </Link>
+        </nav>
 
         {loadFailed && (
           <div role="alert" className="mb-6 flex items-start gap-3 rounded-[14px] bg-bad-soft p-4 text-[15px] text-bad">
@@ -114,7 +128,7 @@ function DashboardContent() {
               !loadFailed && (
                 <div className="group px-6 py-10 text-center">
                   <p className="mx-auto max-w-sm text-[17px] text-ink-2">
-                    No estimates yet. Run your first one to see what your land can produce.
+                    No estimates yet. Start with a seasonal crop.
                   </p>
                   <Link href="/predict" className="btn btn-primary mt-6">Create an estimate</Link>
                 </div>

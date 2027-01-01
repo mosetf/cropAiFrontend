@@ -93,6 +93,9 @@ function ResultsContent() {
     finally { setDeleting(false); }
   };
 
+  const legacyUnsupported = prediction?.harvest_window_status === 'not_applicable' ||
+    ['tea', 'coffee', 'cassava', 'rice'].includes(prediction?.crop ?? '');
+  const historical = prediction?.harvest_window_status === 'window_passed' || legacyUnsupported;
   const shownYield = useCountUp(prediction?.predicted_yield ?? 0);
   const perAcre = prediction ? tonnesPerAcre(prediction.predicted_yield) : 0;
   const bags = prediction ? maizeBagsPerAcre(prediction.crop, prediction.predicted_yield) : null;
@@ -131,6 +134,16 @@ function ResultsContent() {
 
         {prediction && (
           <div className="space-y-8">
+            {historical && (
+              <section className="rounded-squircle bg-accent-soft p-5 text-ink">
+                <h2 className="text-[17px] font-semibold">{legacyUnsupported ? 'Earlier prototype record' : 'Historical estimate'}</h2>
+                <p className="mt-1 text-[15px] text-ink-2">
+                  {legacyUnsupported
+                    ? 'CropAI no longer produces yield estimates for this crop in the seasonal form. This saved record is not current guidance.'
+                    : 'The estimated harvest window has passed. This record is not current guidance and does not confirm that the crop is ready or was harvested.'}
+                </p>
+              </section>
+            )}
             <header className="rise" style={{ '--i': 0 } as React.CSSProperties}>
               <p className="eyebrow">
                 {titleCase(prediction.crop)} · {prediction.location}
@@ -146,7 +159,7 @@ function ResultsContent() {
                 {bags !== null && <> · roughly {Math.round(bags)} bags of 90 kg</>}
               </p>
               <div className="mt-4 flex flex-wrap items-center gap-3">
-                <RiskBadge level={prediction.risk_level} />
+                {!historical && <RiskBadge level={prediction.risk_level} />}
                 <span className="text-[15px] text-ink-3">{prediction.region} · planted {formatDate(prediction.planting_date)}</span>
               </div>
             </header>
@@ -160,16 +173,19 @@ function ResultsContent() {
 
             <Group title="Estimate" className="rise" >
               <Row label="Net profit" value={<span className="font-semibold text-ink">{formatKes(prediction.net_profit)}</span>} />
-              <Row label="Harvest window" value={formatWindow(prediction.harvest_window)} />
+              {!legacyUnsupported && <Row label="Harvest window" value={formatWindow(prediction.harvest_window)} />}
               <Row label="Planting date" value={formatDate(prediction.planting_date)} />
             </Group>
 
+            {!historical && (
             <Group title="Risk">
               <Row label={<RiskBadge level={prediction.risk_level} />} />
               {prediction.risk_reason && <Row label={<span className="text-ink-2">{prediction.risk_reason}</span>} />}
             </Group>
 
-            {prediction.ai_recommendations?.length > 0 && (
+            )}
+
+            {!historical && prediction.ai_recommendations?.length > 0 && (
               <section>
                 <h2 className="group-title">Recommendations</h2>
                 <ol className="group">
